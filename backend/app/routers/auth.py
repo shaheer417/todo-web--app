@@ -1,0 +1,193 @@
+"""Authentication router with signup, signin, signout, and user endpoints."""
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlmodel import Session, select
+
+from app.database import get_session
+from app.models.user import User
+from app.schemas.auth import UserCreate, UserResponse, TokenResponse, SignInRequest
+from app.auth.password import hash_password, verify_password
+from app.auth.jwt import create_access_token
+from app.auth.middleware import get_current_user
+
+router = APIRouter()
+
+
+@router.post("/signup", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
+async def signup(
+    user_data: UserCreate,
+    session: Session = Depends(get_session)
+) -> TokenResponse:
+    """
+    Create a new user account.
+
+    Args:
+        user_data: User registration data (email and password)
+        session: Database session
+
+    Returns:
+        TokenResponse with JWT token and user data
+
+    Raises:
+        HTTPException: 409 if email already exists
+
+    Example:
+        POST /auth/signup
+        {
+            "email": "user@example.com",
+            "password": "securepassword123"
+        }
+
+        Response:
+        {
+            "access_token": "eyJhbGci...",
+            "token_type": "bearer",
+            "user": {
+                "id": 1,
+                "email": "user@example.com",
+                "created_at": "2025-01-01T12:00:00Z",
+                "updated_at": "2025-01-01T12:00:00Z"
+            }
+        }
+    """
+    # Check if user already exists
+    statement = select(User).where(User.email == user_data.email)
+    existing_user = session.exec(statement).first()
+
+    if existing_user:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Email already registered"
+        )
+
+    # Hash password and create user
+    password_hash = hash_password(user_data.password)
+    new_user = User(
+        email=user_data.email,
+        password_hash=password_hash
+    )
+
+    session.add(new_user)
+    session.commit()
+    session.refresh(new_user)
+
+    # Generate access token
+    access_token = create_access_token(user_id=new_user.id)
+
+    return TokenResponse(
+        access_token=access_token,
+        token_type="bearer",
+        user=UserResponse.model_validate(new_user)
+    )
+
+
+@router.post("/signin", response_model=TokenResponse)
+async def signin(
+    credentials: SignInRequest,
+    session: Session = Depends(get_session)
+) -> TokenResponse:
+    """
+    Sign in with email and password.
+
+    Args:
+        credentials: User sign-in credentials (email and password)
+        session: Database session
+
+    Returns:
+        TokenResponse with JWT token and user data
+
+    Raises:
+        HTTPException: 401 if credentials are invalid
+
+    Example:
+        POST /auth/signin
+        {
+            "email": "user@example.com",
+            "password": "securepassword123"
+        }
+
+        Response:
+        {
+            "access_token": "eyJhbGci...",
+            "token_type": "bearer",
+            "user": {
+                "id": 1,
+                "email": "user@example.com",
+                "created_at": "2025-01-01T12:00:00Z",
+                "updated_at": "2025-01-01T12:00:00Z"
+            }
+        }
+    """
+    # Find user by email
+    statement = select(User).where(User.email == credentials.email)
+    user = session.exec(statement).first()
+
+    # Verify user exists and password is correct
+    if not user or not verify_password(credentials.password, user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid email or password",
+            headers={"WWW-Authenticate": "Bearer"}
+        )
+
+    # Generate access token
+    access_token = create_access_token(user_id=user.id)
+
+    return TokenResponse(
+        access_token=access_token,
+        token_type="bearer",
+        user=UserResponse.model_validate(user)
+    )
+
+
+@router.post("/signout", status_code=status.HTTP_204_NO_CONTENT)
+async def signout():
+    """
+    Sign out the current user.
+
+    Note: JWT tokens are stateless, so signout is handled client-side
+    by removing the token. This endpoint exists for API consistency
+    and to support future server-side token revocation.
+
+    Returns:
+        204 No Content
+
+    Example:
+        POST /auth/signout
+        Authorization: Bearer eyJhbGci...
+
+        Response: 204 No Content
+    """
+    # In a stateless JWT setup, the client handles token removal
+    # This endpoint can be extended to support token blacklisting
+    return None
+
+
+@router.get("/me", response_model=UserResponse)
+async def get_current_user_info(
+    current_user: User = Depends(get_current_user)
+) -> UserResponse:
+    """
+    Get current authenticated user's information.
+
+    Args:
+        current_user: Current authenticated user (from JWT token)
+
+    Returns:
+        UserResponse with current user data
+
+    Raises:
+        HTTPException: 401 if not authenticated
+
+    Example:
+        GET /auth/me
+        Authorization: Bearer eyJhbGci...
+
+        Response:
+        {
+            "id": 1,
+            "email": "user@example.com",
+            "created_at": "2025-01-01T12:00:00Z",
+            "updated_at": "2025-01-01T12:00:00Z"
+        }
+    """
+    return UserResponse.model_validate(current_user)
