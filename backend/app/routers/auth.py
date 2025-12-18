@@ -12,6 +12,23 @@ from app.auth.middleware import get_current_user
 router = APIRouter()
 
 
+"""Authentication router with signup, signin, signout, and user endpoints."""
+import logging
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlmodel import Session, select
+from sqlalchemy.exc import SQLAlchemyError
+
+from app.database import get_session
+from app.models.user import User
+from app.schemas.auth import UserCreate, UserResponse, TokenResponse, SignInRequest
+from app.auth.password import hash_password, verify_password
+from app.auth.jwt import create_access_token
+from app.auth.middleware import get_current_user
+
+router = APIRouter()
+logger = logging.getLogger(__name__)
+
+
 @router.post("/signup", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
 async def signup(
     user_data: UserCreate,
@@ -19,59 +36,62 @@ async def signup(
 ) -> TokenResponse:
     """
     Create a new user account.
-
-    Args:
-        user_data: User registration data (email and password)
-        session: Database session
-
-    Returns:
-        TokenResponse with JWT token and user data
-
-    Raises:
-        HTTPException: 409 if email already exists
-
-    Example:
-        POST /auth/signup
-        {
-            "email": "user@example.com",
-            "password": "securepassword123"
-        }
-
-        Response:
-        {
-            "access_token": "eyJhbGci...",
-            "token_type": "bearer",
-            "user": {
-                "id": 1,
-                "email": "user@example.com",
-                "created_at": "2025-01-01T12:00:00Z",
-                "updated_at": "2025-01-01T12:00:00Z"
-            }
-        }
     """
-    # Check if user already exists
-    statement = select(User).where(User.email == user_data.email)
-    existing_user = session.exec(statement).first()
+    logger.info(f"Attempting to sign up new user: {user_data.email}")
 
-    if existing_user:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Email already registered"
+    # Check if user already exists
+    try:
+        statement = select(User).where(User.email == user_data.email)
+        existing_user = session.exec(statement).first()
+
+        if existing_user:
+            logger.warning(f"Sign-up failed: email already registered - {user_data.email}")
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Email already registered"
+            )
+
+        # Hash password and create user
+        logger.debug("Hashing password")
+        password_hash = hash_password(user_data.password)
+        
+        logger.debug("Creating new user instance")
+        new_user = User(
+            email=user_data.email,
+            password_hash=password_hash
         )
 
-    # Hash password and create user
-    password_hash = hash_password(user_data.password)
-    new_user = User(
-        email=user_data.email,
-        password_hash=password_hash
-    )
+        logger.debug("Adding user to session and committing")
+        session.add(new_user)
+        session.commit()
+        session.refresh(new_user)
+        logger.info(f"Successfully created new user: {new_user.email} (ID: {new_user.id})")
 
-    session.add(new_user)
-    session.commit()
-    session.refresh(new_user)
+    except SQLAlchemyError as e:
+        logger.error(f"Database error during user creation: {e}", exc_info=True)
+        session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="An error occurred while creating the user account."
+        )
+    except Exception as e:
+        logger.error(f"An unexpected error occurred during signup: {e}", exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="An unexpected error occurred."
+        )
 
     # Generate access token
-    access_token = create_access_token(user_id=new_user.id)
+    try:
+        logger.debug(f"Generating access token for user {new_user.id}")
+        access_token = create_access_token(user_id=new_user.id)
+        logger.info(f"Access token generated for user {new_user.id}")
+    except Exception as e:
+        logger.error(f"Error generating access token for user {new_user.id}: {e}", exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Could not create access token."
+        )
 
     return TokenResponse(
         access_token=access_token,

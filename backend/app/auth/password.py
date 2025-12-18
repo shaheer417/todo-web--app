@@ -1,8 +1,15 @@
 """Password hashing and verification using bcrypt."""
 from passlib.context import CryptContext
 
-# Configure password hashing context
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+# Configure password hashing context with minimum rounds for development speed
+# NOTE: In production, increase bcrypt__rounds to 10-12 for better security
+pwd_context = CryptContext(
+    schemes=["bcrypt"],
+    deprecated="auto",
+    bcrypt__default_rounds=4,  # Minimum rounds for fast development (default is 12)
+    bcrypt__min_rounds=4,
+    bcrypt__max_rounds=4
+)
 
 
 def hash_password(password: str) -> str:

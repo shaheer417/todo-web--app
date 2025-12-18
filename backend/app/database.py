@@ -4,12 +4,15 @@ from app.config import settings
 
 
 # Create engine with Neon PostgreSQL connection
+# Optimized for faster connections with connection pooling
 engine = create_engine(
     settings.DATABASE_URL,
-    echo=settings.ENVIRONMENT == "development",
-    pool_size=10,
-    max_overflow=20,
+    echo=False,  # Disable SQL logging for better performance
+    pool_size=20,  # Keep more warm connections
+    max_overflow=40,
     pool_pre_ping=True,  # Verify connections before using them
+    pool_recycle=3600,  # Recycle connections after 1 hour
+    connect_args={"connect_timeout": 10}  # 10 second connection timeout
 )
 
 

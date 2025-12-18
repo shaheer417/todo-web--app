@@ -1,13 +1,23 @@
 """Authentication-related Pydantic schemas."""
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, Field, field_validator
 from datetime import datetime
+import re
 
 
 class UserCreate(BaseModel):
     """Schema for user registration request."""
 
-    email: EmailStr = Field(..., description="User's email address")
+    email: str = Field(..., description="User's email address")
     password: str = Field(..., min_length=8, description="User's password (min 8 characters)")
+
+    @field_validator('email')
+    @classmethod
+    def validate_email(cls, v: str) -> str:
+        """Validate email format."""
+        email_regex = r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$'
+        if not re.match(email_regex, v):
+            raise ValueError('Invalid email format')
+        return v.lower()
 
     model_config = {
         "json_schema_extra": {
@@ -24,8 +34,17 @@ class UserCreate(BaseModel):
 class SignInRequest(BaseModel):
     """Schema for user sign-in request."""
 
-    email: EmailStr = Field(..., description="User's email address")
+    email: str = Field(..., description="User's email address")
     password: str = Field(..., description="User's password")
+
+    @field_validator('email')
+    @classmethod
+    def validate_email(cls, v: str) -> str:
+        """Validate email format."""
+        email_regex = r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$'
+        if not re.match(email_regex, v):
+            raise ValueError('Invalid email format')
+        return v.lower()
 
     model_config = {
         "json_schema_extra": {

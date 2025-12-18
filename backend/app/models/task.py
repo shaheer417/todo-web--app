@@ -1,7 +1,6 @@
 """Task model."""
-from typing import Optional
 from datetime import datetime
-from sqlmodel import SQLModel, Field, Relationship
+from sqlmodel import SQLModel, Field
 
 
 class Task(SQLModel, table=True):
@@ -15,17 +14,13 @@ class Task(SQLModel, table=True):
         completed: Completion status (default: False)
         created_at: Timestamp of task creation
         updated_at: Timestamp of last update
-        user: Relationship to task owner
     """
 
     __tablename__ = "tasks"
 
-    id: Optional[int] = Field(default=None, primary_key=True)
+    id: int | None = Field(default=None, primary_key=True)
     user_id: int = Field(foreign_key="users.id", nullable=False, index=True)
     description: str = Field(nullable=False, min_length=1, max_length=1000)
     completed: bool = Field(default=False, nullable=False)
     created_at: datetime = Field(default_factory=datetime.utcnow, nullable=False)
     updated_at: datetime = Field(default_factory=datetime.utcnow, nullable=False)
-
-    # Relationships
-    user: Optional["User"] = Relationship(back_populates="tasks")
